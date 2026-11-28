@@ -12,21 +12,24 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Optional
 
+from .color import Calibration
 from .drivers.base import RGB, Driver, DriverError
 
 MODES = ("static", "effect", "off")
 MAX_STATE_BYTES = 64 * 1024
 
+# Screen colours (sRGB). The driver's calibration converts them for the LEDs.
 NAMED_COLORS = {
     "red": "#ff0000",
-    "orange": "#ff1c00",
-    "yellow": "#ff7700",
+    "orange": "#ff8000",
+    "yellow": "#ffff00",
     "green": "#00ff00",
-    "teal": "#00ffff",
+    "teal": "#00ffcc",
     "cyan": "#00ffff",
     "blue": "#0000ff",
-    "purple": "#ff00ff",
-    "pink": "#ff0077",
+    "purple": "#8000ff",
+    "magenta": "#ff00ff",
+    "pink": "#ff4080",
     "white": "#ffffff",
 }
 
@@ -182,15 +185,18 @@ def save(state: State, path: Path) -> None:
 
 # -- applying ----------------------------------------------------------------
 
-def apply(driver: Driver, state: State) -> None:
+def apply(driver: Driver, state: State, calibration: Optional[Calibration] = None) -> None:
+    """Send ``state`` to the device. Colours are corrected with ``calibration``
+    (the user's, if saved) or the driver's default."""
     state = state.validated()
+    cal = calibration or driver.default_calibration
     if state.mode == "off":
         driver.off()
     elif state.mode == "static":
-        driver.set_static(hex_to_rgb(state.color), state.brightness)
+        driver.set_static(cal.correct(hex_to_rgb(state.color)), state.brightness)
     else:
         spec = driver.effect_spec(state.effect)
-        rgb = None if (state.random_color or not spec.color) else hex_to_rgb(state.color)
+        rgb = None if (state.random_color or not spec.color) else cal.correct(hex_to_rgb(state.color))
         driver.set_effect(
             state.effect,
             state.brightness,

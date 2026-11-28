@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 from typing import List, Optional
 
+from ..color import Calibration
 from .base import RGB, Driver, DriverError, EffectSpec
 
 # Hardware brightness is 0..50.
@@ -76,6 +77,10 @@ class Ite8291r3Driver(Driver):
     label = "ITE 8291 rev 0.03"
     effects = _EFFECTS
     directions = ("right", "left", "up", "down")
+    # Derived from aucc's hand-tuned colours on this controller: its "yellow"
+    # #ff7700 and "orange" #ff1c00 fit green scale ~0.47 with gamma ~2.2.
+    # Blue is uncalibrated; users can adjust it with Calibrate...
+    default_calibration = Calibration(gamma=2.2, red=1.0, green=0.47, blue=1.0)
 
     def __init__(self, dev, description: str = "") -> None:
         self._dev = dev

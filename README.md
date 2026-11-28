@@ -97,7 +97,8 @@ keyhue apply                 # re-apply the saved state
 ```
 
 Every `static`/`effect`/`off` command saves its result as your default (`--no-save`
-to only preview). The GUI has live preview; **Save as default** stores it.
+to only preview). In the GUI every change shows on the keyboard immediately;
+**Save** (or **Save & Close**) makes it your default, **Revert** goes back to it.
 
 State lives in `~/.config/keyhue/state.json`:
 
@@ -136,6 +137,12 @@ GUI / CLI ──> state.json ──> keyhue apply ──> driver ──> USB con
 - **Speed** is 1 (slow) to 10 (fast), mapped to the controller's inverted scale.
 - **Effect colours**: the controller only takes palette indices for effects, so
   keyhue writes your RGB into palette slot 1 and selects it.
+- **Colour correction**: colours you pick are screen colours. LEDs are linear
+  (PWM) and their dies differ in brightness, so keyhue converts each channel with
+  `led = 255 · scale · (screen/255)^gamma`. The ITE driver defaults to gamma 2.2
+  and green ×0.47, which reproduces aucc's hand-tuned yellow/orange. Fine-tune by
+  eye with **Calibrate colours…**; it's saved to `~/.config/keyhue/calibration.json`
+  and used by the GUI, CLI and the login/resume restore.
 
 ## Troubleshooting
 

@@ -12,6 +12,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
+from ..color import Calibration
+
 RGB = Tuple[int, int, int]
 
 
@@ -40,6 +42,8 @@ class Driver(ABC):
     directions: Tuple[str, ...] = ()
     #: speed range exposed to users, 1 = slowest
     speed_range: Tuple[int, int] = (1, 10)
+    #: screen -> LED colour correction used when the user has not calibrated
+    default_calibration: Calibration = Calibration()
 
     # -- discovery ---------------------------------------------------------
     @classmethod
@@ -59,7 +63,9 @@ class Driver(ABC):
 
     @abstractmethod
     def set_static(self, rgb: RGB, brightness: int) -> None:
-        """Whole keyboard one colour. ``brightness`` is 0-100."""
+        """Whole keyboard one colour. ``brightness`` is 0-100.
+
+        ``rgb`` is already LED-corrected (see :mod:`keyhue.color`)."""
 
     @abstractmethod
     def set_effect(
