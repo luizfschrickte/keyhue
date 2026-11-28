@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+export PYBUILD_NAME=keyhue
+export PYBUILD_TEST_ARGS=-q {dir}/tests
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+# the unit only matters after resume; don't run it at install/upgrade time
+override_dh_installsystemd:
+	dh_installsystemd --no-start

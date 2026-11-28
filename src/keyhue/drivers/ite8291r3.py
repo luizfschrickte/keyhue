@@ -1,9 +1,9 @@
 """ITE 8291 rev 0.03 RGB keyboard controller (USB 048d:6004/6006/600b/ce00).
 
 Found in Tongfang barebones sold as Avell, XMG, Eluktronics, PCSpecialist and
-others. The wire protocol is implemented by the ``ite8291r3-ctl`` project
-(https://github.com/pobrn/ite8291r3-ctl, GPL-2.0); this module only maps
-keyhue's normalised parameters onto it.
+others. The wire protocol comes from the ``ite8291r3-ctl`` project
+(https://github.com/pobrn/ite8291r3-ctl, GPL-2.0-only), bundled unmodified in
+``keyhue._vendor``; this module only maps keyhue's normalised parameters onto it.
 """
 
 from __future__ import annotations
@@ -36,11 +36,11 @@ _EFFECTS = (
 
 def _lib():
     try:
-        from ite8291r3_ctl import ite8291r3 as lib  # type: ignore
+        from .._vendor import ite8291r3 as lib
     except ImportError as exc:  # pragma: no cover - depends on environment
         raise DriverError(
-            "the 'ite8291r3-ctl' and 'pyusb' Python packages are required "
-            f"for ITE 8291 keyboards ({exc})"
+            "the 'pyusb' Python package is required for ITE 8291 keyboards "
+            f"(Debian/Ubuntu: python3-usb) ({exc})"
         ) from exc
     return lib
 

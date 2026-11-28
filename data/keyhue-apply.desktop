@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=keyhue (apply saved lighting)
+Comment=Restore your saved keyboard colour when you log in
+Exec=keyhue apply --wait 5
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-enabled=true

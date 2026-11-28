@@ -57,7 +57,7 @@ class FakeUsbDevice:
 
 @pytest.fixture
 def ite_driver(monkeypatch):
-    lib = pytest.importorskip("ite8291r3_ctl.ite8291r3")
+    from keyhue._vendor import ite8291r3 as lib
     from keyhue.drivers.ite8291r3 import Ite8291r3Driver
 
     fake = FakeUsbDevice()

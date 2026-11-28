@@ -1,0 +1,33 @@
+Source: keyhue
+Section: utils
+Priority: optional
+Maintainer: Luiz Fernando Schrickte <luizfschrickte@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+               dh-python,
+               pybuild-plugin-pyproject,
+               python3-all,
+               python3-setuptools,
+               python3-pytest <!nocheck>
+Standards-Version: 4.6.2
+Homepage: https://github.com/luizfschrickte/keyhue
+Vcs-Git: https://github.com/luizfschrickte/keyhue.git
+Vcs-Browser: https://github.com/luizfschrickte/keyhue
+Rules-Requires-Root: no
+
+Package: keyhue
+Architecture: all
+Depends: ${python3:Depends},
+         ${misc:Depends},
+         python3-usb,
+         python3-tk,
+         libusb-1.0-0
+Description: GUI and CLI to set RGB keyboard colours and effects
+ keyhue sets the backlight colour, brightness and built-in effects of RGB
+ laptop keyboards. It supports the ITE 8291 rev 0.03 controller (USB
+ 048d:6004, 6006, 600b, ce00) found in Tongfang barebones sold as Avell,
+ XMG, Eluktronics, PCSpecialist and others, through a pluggable driver
+ interface.
+ .
+ The Tkinter GUI runs without root thanks to a udev "uaccess" rule. Your
+ choice is saved per user and re-applied at login and after suspend or
+ hibernate.

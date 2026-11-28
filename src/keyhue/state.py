@@ -6,6 +6,7 @@ import json
 import os
 import pwd
 import re
+import subprocess
 import tempfile
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -104,6 +105,45 @@ def default_path(user: Optional[str] = None) -> Path:
         return home / ".config" / "keyhue" / "state.json"
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "keyhue" / "state.json"
+
+
+def _parse_props(text: str) -> dict:
+    props = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            props[key.strip()] = value.strip()
+    return props
+
+
+def active_seat_user(seat: str = "seat0", run=subprocess.run) -> Optional[str]:
+    """Name of the user whose local graphical session is active on ``seat``.
+
+    Used by the resume service so the package needs no per-user setup. Returns
+    ``None`` when nobody is logged in locally (e.g. at the login screen) or when
+    systemd-logind is unavailable.
+    """
+    try:
+        out = run(["loginctl", "list-sessions", "--no-legend"],
+                  capture_output=True, text=True, timeout=5, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        try:
+            props = _parse_props(run(
+                ["loginctl", "show-session", fields[0],
+                 "-p", "Name", "-p", "Active", "-p", "Seat", "-p", "Class", "-p", "Remote"],
+                capture_output=True, text=True, timeout=5, check=True).stdout)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if (props.get("Active") == "yes" and props.get("Seat") == seat
+                and props.get("Class") == "user" and props.get("Remote") != "yes"
+                and props.get("Name")):
+            return props["Name"]
+    return None
 
 
 def load(path: Path) -> Optional[State]:

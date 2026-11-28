@@ -1,27 +1,26 @@
 #!/usr/bin/env bash
-# keyhue installer: sudo ./install.sh [--user NAME] [--disable-aucc-unit]
+# keyhue source installer: sudo ./install.sh [--disable-aucc-unit]
 #
-# Installs into a dedicated venv (/opt/keyhue/venv), adds a udev rule so the
-# GUI runs without root, a desktop launcher, and a systemd unit that restores
-# your saved lighting at boot and after suspend/hibernate.
+# For a packaged install, use the .deb from GitHub Releases instead.
+# Installs into a dedicated venv (/opt/keyhue/venv) and adds: a udev rule so
+# the GUI runs without root, a desktop launcher, a login autostart entry and a
+# systemd unit that re-applies your saved lighting after suspend/hibernate.
 set -euo pipefail
 
 PREFIX=/opt/keyhue
 VENV="$PREFIX/venv"
-BIN_LINK=/usr/local/bin/keyhue
+BIN=/usr/local/bin/keyhue
 UDEV_RULE=/etc/udev/rules.d/70-keyhue.rules
-UNIT=/etc/systemd/system/keyhue-restore@.service
+UNIT=/etc/systemd/system/keyhue-resume.service
 DESKTOP=/usr/local/share/applications/keyhue.desktop
+AUTOSTART=/etc/xdg/autostart/keyhue-apply.desktop
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-TARGET_USER="${SUDO_USER:-}"
 DISABLE_AUCC=0
 
-usage() { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --user) TARGET_USER="${2:?--user needs a name}"; shift 2 ;;
         --disable-aucc-unit) DISABLE_AUCC=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -32,10 +31,10 @@ say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
-[[ $EUID -eq 0 ]] || die "run as root: sudo $0 $*"
-[[ -n "$TARGET_USER" && "$TARGET_USER" != root ]] \
-    || die "cannot tell which user to restore lighting for; pass --user NAME"
-id -u "$TARGET_USER" >/dev/null 2>&1 || die "unknown user: $TARGET_USER"
+[[ $EUID -eq 0 ]] || die "run as root: sudo $0"
+if dpkg-query -W -f='${Status}' keyhue 2>/dev/null | grep -q 'install ok installed'; then
+    die "keyhue is already installed as a .deb package; remove it first (sudo apt remove keyhue)"
+fi
 
 hint() {
     # package name per distro family: hint <debian> <fedora> <arch> <suse>
@@ -54,9 +53,18 @@ python3 -c 'import venv, ensurepip' 2>/dev/null \
     || die "Python venv support missing: $(hint python3-venv python3 python python3)"
 python3 -c 'import tkinter' 2>/dev/null \
     || warn "Tkinter missing, so the GUI won't start (CLI still works): $(hint python3-tk python3-tkinter tk python3-tk)"
-if ! ldconfig -p 2>/dev/null | grep -q 'libusb-1\.0\.so'; then
-    warn "libusb-1.0 not found: $(hint libusb-1.0-0 libusb1 libusb libusb-1_0-0)"
-fi
+# ask the dynamic linker cache via ctypes; avoids `ldconfig -p | grep -q`,
+# which fails under pipefail when grep exits early (SIGPIPE -> status 141)
+python3 -c 'import ctypes.util, sys; sys.exit(ctypes.util.find_library("usb-1.0") is None)' \
+    || warn "libusb-1.0 not found: $(hint libusb-1.0-0 libusb1 libusb libusb-1_0-0)"
+
+say "Removing keyhue 0.1 per-user restore units (replaced by keyhue-resume.service)"
+shopt -s nullglob
+for link in /etc/systemd/system/*.wants/keyhue-restore@*.service; do
+    systemctl disable "$(basename "$link")" >/dev/null 2>&1 || true
+done
+shopt -u nullglob
+rm -f /etc/systemd/system/keyhue-restore@.service
 
 say "Installing into $VENV"
 mkdir -p "$PREFIX"
@@ -67,25 +75,26 @@ trap 'rm -rf "$SRC_TMP"' EXIT
 cp -a "$REPO_DIR/pyproject.toml" "$REPO_DIR/README.md" "$REPO_DIR/LICENSE" "$REPO_DIR/src" "$SRC_TMP/"
 "$VENV/bin/pip" install --quiet --upgrade pip
 "$VENV/bin/pip" install --quiet --upgrade "$SRC_TMP"
-ln -sf "$VENV/bin/keyhue" "$BIN_LINK"
+ln -sf "$VENV/bin/keyhue" "$BIN"
 
 say "Installing udev rule ($UDEV_RULE)"
 install -m 0644 "$REPO_DIR/data/70-keyhue.rules" "$UDEV_RULE"
 udevadm control --reload-rules
 udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=048d || true
 
-say "Installing desktop launcher ($DESKTOP)"
+say "Installing launcher and login autostart"
 install -D -m 0644 "$REPO_DIR/data/keyhue.desktop" "$DESKTOP"
+install -D -m 0644 "$REPO_DIR/data/keyhue-apply.desktop" "$AUTOSTART"
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname "$DESKTOP")" || true
 
 if command -v systemctl >/dev/null && [[ -d /run/systemd/system ]]; then
-    say "Installing restore service for $TARGET_USER ($UNIT)"
-    install -m 0644 "$REPO_DIR/data/keyhue-restore@.service" "$UNIT"
+    say "Installing resume service ($UNIT)"
+    sed "s|/usr/bin/keyhue|$BIN|" "$REPO_DIR/data/keyhue-resume.service" > "$UNIT"
+    chmod 0644 "$UNIT"
     systemctl daemon-reload
-    systemctl enable "keyhue-restore@${TARGET_USER}.service" >/dev/null
+    systemctl enable keyhue-resume.service >/dev/null
 else
-    warn "systemd not detected: lighting won't be restored automatically at boot/resume."
-    warn "Run 'keyhue apply' from your session's autostart instead."
+    warn "systemd not detected: lighting won't be re-applied automatically after resume."
 fi
 
 if systemctl is-enabled kbd-backlight.service >/dev/null 2>&1; then
@@ -93,8 +102,8 @@ if systemctl is-enabled kbd-backlight.service >/dev/null 2>&1; then
         say "Disabling old aucc unit kbd-backlight.service"
         systemctl disable kbd-backlight.service >/dev/null
     else
-        warn "the old aucc unit kbd-backlight.service is enabled and will fight keyhue."
-        warn "Disable it: sudo systemctl disable kbd-backlight.service (or re-run with --disable-aucc-unit)"
+        warn "the old aucc unit kbd-backlight.service is still enabled; once keyhue works for you:"
+        warn "  sudo systemctl disable kbd-backlight.service   (or re-run with --disable-aucc-unit)"
     fi
 fi
 
@@ -108,5 +117,5 @@ keyhue installed.
                  keyhue effect wave --speed 6 --direction left
 
 Log out and back in once so the udev permission applies to your session.
-Your choice is saved to ~${TARGET_USER}/.config/keyhue/state.json and restored at boot and resume.
+Your saved choice (~/.config/keyhue/state.json) is re-applied at login and after resume.
 EOF

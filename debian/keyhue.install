@@ -1,0 +1,4 @@
+data/70-keyhue.rules usr/lib/udev/rules.d
+data/keyhue-resume.service usr/lib/systemd/system
+data/keyhue.desktop usr/share/applications
+data/keyhue-apply.desktop etc/xdg/autostart

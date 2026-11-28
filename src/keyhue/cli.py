@@ -50,8 +50,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("list", help="list supported devices found")
     sub.add_parser("status", help="show saved state and detected device")
 
-    a = sub.add_parser("apply", help="apply the saved state (used at boot/resume)")
-    a.add_argument("--user", help="apply USER's saved state (for the root service)")
+    a = sub.add_parser("apply", help="apply the saved state (used at login/resume)")
+    who = a.add_mutually_exclusive_group()
+    who.add_argument("--user", help="apply USER's saved state (run as root)")
+    who.add_argument("--active-user", action="store_true",
+                     help="apply the state of the user active on seat0 (resume service)")
     a.add_argument("--wait", type=float, default=0.0, metavar="SECONDS",
                    help="wait up to SECONDS for the device to appear")
 
@@ -128,6 +131,11 @@ def run(argv: Optional[List[str]] = None) -> int:
         return 0
 
     if cmd == "apply":
+        if args.active_user and not args.state:
+            args.user = st.active_seat_user()
+            if args.user is None:
+                print("no active local session; nothing to do")
+                return 0
         path = _state_path(args)
         saved = st.load(path)
         if saved is None:
