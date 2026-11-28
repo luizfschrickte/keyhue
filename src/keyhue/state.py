@@ -6,26 +6,30 @@ import json
 import os
 import pwd
 import re
+import subprocess
 import tempfile
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Optional
 
+from .color import Calibration
 from .drivers.base import RGB, Driver, DriverError
 
 MODES = ("static", "effect", "off")
 MAX_STATE_BYTES = 64 * 1024
 
+# Screen colours (sRGB). The driver's calibration converts them for the LEDs.
 NAMED_COLORS = {
     "red": "#ff0000",
-    "orange": "#ff1c00",
-    "yellow": "#ff7700",
+    "orange": "#ff8000",
+    "yellow": "#ffff00",
     "green": "#00ff00",
-    "teal": "#00ffff",
+    "teal": "#00ffcc",
     "cyan": "#00ffff",
     "blue": "#0000ff",
-    "purple": "#ff00ff",
-    "pink": "#ff0077",
+    "purple": "#8000ff",
+    "magenta": "#ff00ff",
+    "pink": "#ff4080",
     "white": "#ffffff",
 }
 
@@ -106,6 +110,45 @@ def default_path(user: Optional[str] = None) -> Path:
     return Path(base) / "keyhue" / "state.json"
 
 
+def _parse_props(text: str) -> dict:
+    props = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            props[key.strip()] = value.strip()
+    return props
+
+
+def active_seat_user(seat: str = "seat0", run=subprocess.run) -> Optional[str]:
+    """Name of the user whose local graphical session is active on ``seat``.
+
+    Used by the resume service so the package needs no per-user setup. Returns
+    ``None`` when nobody is logged in locally (e.g. at the login screen) or when
+    systemd-logind is unavailable.
+    """
+    try:
+        out = run(["loginctl", "list-sessions", "--no-legend"],
+                  capture_output=True, text=True, timeout=5, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        try:
+            props = _parse_props(run(
+                ["loginctl", "show-session", fields[0],
+                 "-p", "Name", "-p", "Active", "-p", "Seat", "-p", "Class", "-p", "Remote"],
+                capture_output=True, text=True, timeout=5, check=True).stdout)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if (props.get("Active") == "yes" and props.get("Seat") == seat
+                and props.get("Class") == "user" and props.get("Remote") != "yes"
+                and props.get("Name")):
+            return props["Name"]
+    return None
+
+
 def load(path: Path) -> Optional[State]:
     """Load state; ``None`` if the file does not exist."""
     try:
@@ -142,15 +185,18 @@ def save(state: State, path: Path) -> None:
 
 # -- applying ----------------------------------------------------------------
 
-def apply(driver: Driver, state: State) -> None:
+def apply(driver: Driver, state: State, calibration: Optional[Calibration] = None) -> None:
+    """Send ``state`` to the device. Colours are corrected with ``calibration``
+    (the user's, if saved) or the driver's default."""
     state = state.validated()
+    cal = calibration or driver.default_calibration
     if state.mode == "off":
         driver.off()
     elif state.mode == "static":
-        driver.set_static(hex_to_rgb(state.color), state.brightness)
+        driver.set_static(cal.correct(hex_to_rgb(state.color)), state.brightness)
     else:
         spec = driver.effect_spec(state.effect)
-        rgb = None if (state.random_color or not spec.color) else hex_to_rgb(state.color)
+        rgb = None if (state.random_color or not spec.color) else cal.correct(hex_to_rgb(state.color))
         driver.set_effect(
             state.effect,
             state.brightness,

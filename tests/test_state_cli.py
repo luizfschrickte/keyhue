@@ -7,7 +7,8 @@ from keyhue import state as st
 
 
 def test_parse_color():
-    assert st.parse_color("teal") == "#00ffff"
+    assert st.parse_color("teal") == "#00ffcc"
+    assert st.parse_color("yellow") == "#ffff00"
     assert st.parse_color("ABCDEF") == "#abcdef"
     assert st.parse_color("#00Ffcc") == "#00ffcc"
     with pytest.raises(ValueError):
@@ -59,9 +60,9 @@ def dummy(monkeypatch, tmp_path):
 def test_cli_static_saves_and_apply(dummy, capsys):
     assert cli.main(["--state", str(dummy), "static", "teal", "-b", "70"]) == 0
     saved = st.load(dummy)
-    assert (saved.mode, saved.color, saved.brightness) == ("static", "#00ffff", 70)
+    assert (saved.mode, saved.color, saved.brightness) == ("static", "#00ffcc", 70)
     assert cli.main(["--state", str(dummy), "apply"]) == 0
-    assert "static #00ffff at 70%" in capsys.readouterr().out
+    assert "static #00ffcc at 70%" in capsys.readouterr().out
 
 
 def test_cli_effect_keeps_previous_fields(dummy):

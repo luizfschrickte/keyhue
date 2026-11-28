@@ -1,0 +1,16 @@
+[Unit]
+Description=Re-apply keyhue keyboard lighting after resume
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+# applies ~USER/.config/keyhue/state.json of the user active on seat0, if any;
+# waits for the USB controller to re-enumerate
+ExecStart=/usr/bin/keyhue apply --active-user --wait 10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

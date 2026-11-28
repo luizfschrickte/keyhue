@@ -1,9 +1,9 @@
 """ITE 8291 rev 0.03 RGB keyboard controller (USB 048d:6004/6006/600b/ce00).
 
 Found in Tongfang barebones sold as Avell, XMG, Eluktronics, PCSpecialist and
-others. The wire protocol is implemented by the ``ite8291r3-ctl`` project
-(https://github.com/pobrn/ite8291r3-ctl, GPL-2.0); this module only maps
-keyhue's normalised parameters onto it.
+others. The wire protocol comes from the ``ite8291r3-ctl`` project
+(https://github.com/pobrn/ite8291r3-ctl, GPL-2.0-only), bundled unmodified in
+``keyhue._vendor``; this module only maps keyhue's normalised parameters onto it.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 from typing import List, Optional
 
+from ..color import Calibration
 from .base import RGB, Driver, DriverError, EffectSpec
 
 # Hardware brightness is 0..50.
@@ -36,11 +37,11 @@ _EFFECTS = (
 
 def _lib():
     try:
-        from ite8291r3_ctl import ite8291r3 as lib  # type: ignore
+        from .._vendor import ite8291r3 as lib
     except ImportError as exc:  # pragma: no cover - depends on environment
         raise DriverError(
-            "the 'ite8291r3-ctl' and 'pyusb' Python packages are required "
-            f"for ITE 8291 keyboards ({exc})"
+            "the 'pyusb' Python package is required for ITE 8291 keyboards "
+            f"(Debian/Ubuntu: python3-usb) ({exc})"
         ) from exc
     return lib
 
@@ -76,6 +77,10 @@ class Ite8291r3Driver(Driver):
     label = "ITE 8291 rev 0.03"
     effects = _EFFECTS
     directions = ("right", "left", "up", "down")
+    # Derived from aucc's hand-tuned colours on this controller: its "yellow"
+    # #ff7700 and "orange" #ff1c00 fit green scale ~0.47 with gamma ~2.2.
+    # Blue is uncalibrated; users can adjust it with Calibrate...
+    default_calibration = Calibration(gamma=2.2, red=1.0, green=0.47, blue=1.0)
 
     def __init__(self, dev, description: str = "") -> None:
         self._dev = dev

@@ -6,11 +6,10 @@ Eluktronics, PCSpecialist…) and is built around pluggable drivers.
 
 - **Pure Python + Tkinter.** Works on any desktop (GNOME, KDE, XFCE…), X11 or XWayland.
 - **No root for the GUI.** A udev `uaccess` rule gives the logged-in user the device.
-- **Restores your choice** at boot and after suspend/hibernate (systemd).
+- **Restores your choice** at login and after suspend/hibernate.
 - Any RGB colour for static mode *and* for colour-capable effects.
 
-> Status: alpha. Tested protocol: ITE 8291 rev 0.03 via
-> [`ite8291r3-ctl`](https://github.com/pobrn/ite8291r3-ctl).
+> Status: alpha. Tested on an Avell with ITE 8291 rev 0.03 (`048d:ce00`).
 
 ## Supported hardware
 
@@ -28,6 +27,27 @@ The ITE 829x (`048d:8910`) and ITE 8291 rev 0.02 are **not** supported yet (see
 [Adding a driver](#adding-a-driver)).
 
 ## Install
+
+### Debian / Ubuntu: .deb (recommended)
+
+Download `keyhue_<version>_all.deb` from
+[Releases](https://github.com/luizfschrickte/keyhue/releases), then:
+
+```bash
+sudo apt install ./keyhue_*_all.deb
+```
+
+Log out and back in once so the udev permission applies to your session.
+Remove with `sudo apt remove keyhue`.
+
+| File | Purpose |
+|---|---|
+| `/usr/lib/udev/rules.d/70-keyhue.rules` | `TAG+="uaccess"`: the active seat user can open the controller |
+| `/usr/lib/systemd/system/keyhue-resume.service` | After resume, runs `keyhue apply --active-user` |
+| `/etc/xdg/autostart/keyhue-apply.desktop` | Runs `keyhue apply` when you log in |
+| `/usr/share/applications/keyhue.desktop` | App launcher entry |
+
+### From source (any distro)
 
 Prerequisites (Debian/Ubuntu names):
 
@@ -49,19 +69,15 @@ Then:
 ```bash
 git clone https://github.com/luizfschrickte/keyhue.git
 cd keyhue
-sudo ./install.sh                # add --disable-aucc-unit to retire an old aucc systemd unit
+sudo ./install.sh
 ```
 
 **Log out and back in once** so the udev permission applies to your session.
 
 The installer puts everything in a dedicated venv (`/opt/keyhue/venv`), links
-`/usr/local/bin/keyhue`, and adds:
-
-| File | Purpose |
-|---|---|
-| `/etc/udev/rules.d/70-keyhue.rules` | `TAG+="uaccess"`: the active seat user can open the controller |
-| `/etc/systemd/system/keyhue-restore@.service` | Enabled as `keyhue-restore@$USER`; runs `keyhue apply --user $USER` at boot and after resume |
-| `/usr/local/share/applications/keyhue.desktop` | App launcher entry |
+`/usr/local/bin/keyhue`, and installs the same udev rule, resume service,
+autostart entry and launcher as the .deb, under `/etc` and `/usr/local`.
+It refuses to run if the .deb is installed; use one or the other.
 
 Uninstall with `sudo ./uninstall.sh`. Your saved state is kept.
 
@@ -81,7 +97,8 @@ keyhue apply                 # re-apply the saved state
 ```
 
 Every `static`/`effect`/`off` command saves its result as your default (`--no-save`
-to only preview). The GUI has live preview; **Save as default** stores it.
+to only preview). In the GUI every change shows on the keyboard immediately;
+**Save** (or **Save & Close**) makes it your default, **Revert** goes back to it.
 
 State lives in `~/.config/keyhue/state.json`:
 
@@ -105,14 +122,27 @@ Try the GUI without hardware: `KEYHUE_DRIVER=dummy keyhue`.
 ```
 GUI / CLI ──> state.json ──> keyhue apply ──> driver ──> USB control transfers
                    ▲                ▲
-                   │                └── keyhue-restore@USER.service (boot, resume)
+                   │                ├── login: XDG autostart (keyhue apply)
+                   │                └── resume: keyhue-resume.service (apply --active-user)
                    └── "Save as default"
 ```
+
+- **No root for the GUI**: the udev rule tags the controller `uaccess`;
+  systemd-logind then grants the user of the active local session an ACL on
+  `/dev/bus/usb/BBB/DDD`. Over SSH you need `sudo`.
+- **Resume** runs as root and reads the state of whoever is active on `seat0`
+  (via `loginctl`); at the login screen it does nothing.
 
 - **Brightness** is 0–100 % in keyhue, mapped to the controller's 0–50.
 - **Speed** is 1 (slow) to 10 (fast), mapped to the controller's inverted scale.
 - **Effect colours**: the controller only takes palette indices for effects, so
   keyhue writes your RGB into palette slot 1 and selects it.
+- **Colour correction**: colours you pick are screen colours. LEDs are linear
+  (PWM) and their dies differ in brightness, so keyhue converts each channel with
+  `led = 255 · scale · (screen/255)^gamma`. The ITE driver defaults to gamma 2.2
+  and green ×0.47, which reproduces aucc's hand-tuned yellow/orange. Fine-tune by
+  eye with **Calibrate colours…**; it's saved to `~/.config/keyhue/calibration.json`
+  and used by the GUI, CLI and the login/resume restore.
 
 ## Troubleshooting
 
@@ -120,9 +150,9 @@ GUI / CLI ──> state.json ──> keyhue apply ──> driver ──> USB con
 |---|---|
 | `permission denied opening the keyboard controller` | Log out/in after install; check `getfacl /dev/bus/usb/*/*` shows your user for the ITE device |
 | `controller is busy` | A kernel driver claimed it: `lsmod \| grep -Ei 'ite\|tuxedo'`; unload/blacklist `hid_ite8291r3` / `tuxedo_keyboard` |
-| Colour resets after resume | `journalctl -b -u 'keyhue-restore@*'` |
+| Colour resets after resume | `journalctl -b -u keyhue-resume.service` |
 | GUI doesn't start | Install Tkinter (see prerequisites), then re-run `sudo ./install.sh` |
-| Old aucc colour overrides keyhue | `sudo systemctl disable kbd-backlight.service` |
+| Another tool's colour wins after boot/resume | Something else (e.g. aucc run from a systemd unit, autostart entry or `~/.profile`) also sets the keyboard; disable it |
 
 ## Adding a driver
 
@@ -138,6 +168,15 @@ Candidates: ITE 829x (`048d:8910`, 6-byte reports on ID `0xCC`), ITE 8291 rev
 ## Development
 
 ```bash
+# build the .deb locally (Debian/Ubuntu)
+sudo apt install devscripts debhelper dh-python pybuild-plugin-pyproject python3-all python3-pytest
+dpkg-buildpackage -us -uc -b        # -> ../keyhue_<version>_all.deb
+
+# releases: bump debian/changelog + pyproject version, then
+git tag v0.2.0 && git push origin v0.2.0   # CI builds and attaches the .deb
+```
+
+```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[test]'
 pytest
@@ -147,9 +186,10 @@ KEYHUE_DRIVER=dummy python -m keyhue
 ## Credits and licence
 
 The ITE 8291 protocol is implemented by
-[ite8291r3-ctl](https://github.com/pobrn/ite8291r3-ctl) (Barnabás Pőcze, GPL-2.0),
-which keyhue uses as a library. Inspired by
+[ite8291r3-ctl](https://github.com/pobrn/ite8291r3-ctl) (Barnabás Pőcze,
+GPL-2.0-only), bundled unmodified as `src/keyhue/_vendor/ite8291r3.py`. Inspired by
 [avell-unofficial-control-center](https://github.com/rodgomesc/avell-unofficial-control-center)
 (Rodrigo Gomes, MIT).
 
-keyhue is licensed under the GNU GPL v2.0 or later; see [LICENSE](LICENSE).
+keyhue's own code is licensed under the GNU GPL v2.0 or later; see [LICENSE](LICENSE).
+Because it bundles GPL-2.0-only code, distributed builds are GPL-2.0.

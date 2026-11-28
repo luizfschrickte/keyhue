@@ -1,0 +1,16 @@
+keyhue (0.2.0) unstable; urgency=medium
+
+  * Bundle the ITE 8291 protocol module from ite8291r3-ctl (no PyPI dependency).
+  * Replace per-user keyhue-restore@USER.service with keyhue-resume.service
+    (applies the active seat user's state after resume) and a login
+    autostart entry, so no per-user setup is needed.
+  * Debian packaging and GitHub release workflow.
+  * install.sh: fix false "libusb-1.0 not found" warning (SIGPIPE under
+    pipefail).
+  * Colours are now screen colours with per-driver LED correction (gamma +
+    per-channel scale); classic presets; "Calibrate colours..." dialog saving
+    ~/.config/keyhue/calibration.json.
+  * GUI: always-live preview; Revert / Save / Save & Close (Apply and the
+    live-preview toggle removed).
+
+ -- Luiz Fernando Schrickte <luizfschrickte@users.noreply.github.com>  Sat, 28 Nov 2026 18:45:32 +0000

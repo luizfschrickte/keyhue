@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from . import __version__
+from . import color
 from . import state as st
 from .drivers import DriverError, open_device, probe_all
 from .drivers.ite8291r3 import Ite8291r3Driver
@@ -50,8 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("list", help="list supported devices found")
     sub.add_parser("status", help="show saved state and detected device")
 
-    a = sub.add_parser("apply", help="apply the saved state (used at boot/resume)")
-    a.add_argument("--user", help="apply USER's saved state (for the root service)")
+    a = sub.add_parser("apply", help="apply the saved state (used at login/resume)")
+    who = a.add_mutually_exclusive_group()
+    who.add_argument("--user", help="apply USER's saved state (run as root)")
+    who.add_argument("--active-user", action="store_true",
+                     help="apply the state of the user active on seat0 (resume service)")
     a.add_argument("--wait", type=float, default=0.0, metavar="SECONDS",
                    help="wait up to SECONDS for the device to appear")
 
@@ -94,7 +98,7 @@ def _load_or_default(path: Path) -> st.State:
 def _set(args, new: st.State) -> int:
     path = _state_path(args)
     drv = open_device()
-    st.apply(drv, new)
+    st.apply(drv, new, color.load(color.calibration_path(path)))
     print(f"{drv.describe()}: {st.summary(new)}")
     if not args.no_save:
         st.save(new, path)
@@ -121,20 +125,28 @@ def run(argv: Optional[List[str]] = None) -> int:
     if cmd == "status":
         path = _state_path(args)
         saved = st.load(path)
+        cal = color.load(color.calibration_path(path))
         print(f"state file: {path}")
         print(f"saved:      {st.summary(saved) if saved else '(none)'}")
+        print("colour cal: " + (", ".join(f"{k}={v:g}" for k, v in cal.to_dict().items())
+                                if cal else "driver default"))
         found = probe_all()
         print("device:     " + (found[0][1] if found else "(none found)"))
         return 0
 
     if cmd == "apply":
+        if args.active_user and not args.state:
+            args.user = st.active_seat_user()
+            if args.user is None:
+                print("no active local session; nothing to do")
+                return 0
         path = _state_path(args)
         saved = st.load(path)
         if saved is None:
             print(f"no saved state at {path}; nothing to do")
             return 0
         drv = open_device(wait=args.wait)
-        st.apply(drv, saved)
+        st.apply(drv, saved, color.load(color.calibration_path(path)))
         print(f"{drv.describe()}: {st.summary(saved)}")
         return 0
 

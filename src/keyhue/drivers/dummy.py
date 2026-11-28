@@ -18,6 +18,7 @@ class DummyDriver(Driver):
     # mirror the ITE feature set so the GUI shows realistic options
     effects = Ite8291r3Driver.effects
     directions = Ite8291r3Driver.directions
+    default_calibration = Ite8291r3Driver.default_calibration
 
     def __init__(self) -> None:
         self.log: List[tuple] = []

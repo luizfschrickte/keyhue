@@ -1,5 +1,8 @@
 """Tkinter GUI. Tk ships with Python on every mainstream distro (python3-tk /
-tk / python3-tkinter), runs on X11 and XWayland, and needs no other toolkit."""
+tk / python3-tkinter), runs on X11 and XWayland, and needs no other toolkit.
+
+Every change is previewed on the keyboard immediately; Save makes it the
+default that is restored at login and after resume."""
 
 from __future__ import annotations
 
@@ -7,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from . import color
 from . import state as st
 from .drivers import Driver, DriverError, open_device
 from .drivers.ite8291r3 import Ite8291r3Driver
@@ -20,7 +24,8 @@ TK_HINT = (
     "If you installed keyhue into a venv, recreate the venv after installing it."
 )
 
-PRESETS = ["#ff0000", "#ff1c00", "#ff7700", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ff0077", "#ffffff"]
+# screen colours; the driver's calibration converts them for the LEDs
+PRESETS = ["red", "orange", "yellow", "green", "teal", "cyan", "blue", "purple", "magenta", "pink", "white"]
 LIVE_DELAY_MS = 120
 
 
@@ -48,18 +53,25 @@ class App:
         self.tk, self.ttk = tk, ttk
         self.root = root
         self.path = path
+        self.cal_path = color.calibration_path(path)
         self.driver: Optional[Driver] = None
         self._loading = False
         self._pending = None
 
+        problems = []
         try:
             self.saved = st.load(path) or st.State()
-            load_error = None
         except ValueError as exc:
-            self.saved, load_error = st.State(), str(exc)
+            self.saved = st.State()
+            problems.append(f"Ignored invalid state file: {exc}")
+        try:
+            self.calibration: Optional[color.Calibration] = color.load(self.cal_path)
+        except ValueError as exc:
+            self.calibration = None
+            problems.append(f"Ignored invalid calibration file: {exc}")
 
         root.title("keyhue")
-        root.minsize(420, 0)
+        root.minsize(440, 0)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.v_mode = tk.StringVar()
@@ -69,15 +81,14 @@ class App:
         self.v_direction = tk.StringVar()
         self.v_reactive = tk.BooleanVar()
         self.v_random = tk.BooleanVar()
-        self.v_live = tk.BooleanVar(value=True)
         self.v_status = tk.StringVar()
         self.color = self.saved.color
 
         self._build()
         self.connect(initial=True)
         self.load_into_widgets(self.saved)
-        if load_error:
-            self.status(f"Ignored invalid state file: {load_error}", error=True)
+        if problems:
+            self.status("  ".join(problems), error=True)
 
         for v in (self.v_mode, self.v_brightness, self.v_effect, self.v_speed,
                   self.v_direction, self.v_reactive, self.v_random):
@@ -92,6 +103,13 @@ class App:
     def directions(self):
         return self.driver.directions if self.driver else Ite8291r3Driver.directions
 
+    @property
+    def effective_calibration(self) -> color.Calibration:
+        if self.calibration is not None:
+            return self.calibration
+        drv = self.driver or Ite8291r3Driver
+        return drv.default_calibration
+
     def _build(self) -> None:
         tk, ttk = self.tk, self.ttk
         pad = {"padx": 8, "pady": 4}
@@ -103,8 +121,7 @@ class App:
 
         self.lbl_device = ttk.Label(frm, text="Device: …")
         self.lbl_device.grid(row=row, column=0, columnspan=2, sticky="w", **pad)
-        self.btn_connect = ttk.Button(frm, text="Reconnect", command=self.connect)
-        self.btn_connect.grid(row=row, column=2, sticky="e", **pad)
+        ttk.Button(frm, text="Reconnect", command=self.connect).grid(row=row, column=2, sticky="e", **pad)
         row += 1
 
         ttk.Label(frm, text="Mode").grid(row=row, column=0, sticky="w", **pad)
@@ -114,17 +131,22 @@ class App:
             ttk.Radiobutton(modes, text=text, value=value, variable=self.v_mode).pack(side="left", padx=(0, 10))
         row += 1
 
-        ttk.Label(frm, text="Colour").grid(row=row, column=0, sticky="w", **pad)
+        ttk.Label(frm, text="Colour").grid(row=row, column=0, sticky="nw", **pad)
         colours = ttk.Frame(frm)
         colours.grid(row=row, column=1, columnspan=2, sticky="w", **pad)
-        self.swatch = tk.Label(colours, width=4, relief="sunken", bd=2, cursor="hand2")
+        top = ttk.Frame(colours)
+        top.pack(anchor="w")
+        self.swatch = tk.Label(top, width=4, relief="sunken", bd=2, cursor="hand2")
         self.swatch.pack(side="left")
         self.swatch.bind("<Button-1>", lambda _e: self.pick_color())
-        self.btn_pick = ttk.Button(colours, text="Choose…", command=self.pick_color)
+        self.btn_pick = ttk.Button(top, text="Choose…", command=self.pick_color)
         self.btn_pick.pack(side="left", padx=6)
+        presets = ttk.Frame(colours)
+        presets.pack(anchor="w", pady=(4, 0))
         self.preset_widgets: List = []
-        for hexcol in PRESETS:
-            w = tk.Label(colours, bg=hexcol, width=2, relief="raised", bd=1, cursor="hand2")
+        for name in PRESETS:
+            hexcol = st.NAMED_COLORS[name]
+            w = tk.Label(presets, bg=hexcol, width=2, relief="raised", bd=1, cursor="hand2")
             w.pack(side="left", padx=1)
             w.bind("<Button-1>", lambda _e, c=hexcol: self.set_color(c))
             self.preset_widgets.append(w)
@@ -138,6 +160,7 @@ class App:
         self.sc_brightness = tk.Scale(frm, from_=0, to=100, orient="horizontal",
                                       variable=self.v_brightness, showvalue=True)
         self.sc_brightness.grid(row=row, column=1, columnspan=2, sticky="ew", **pad)
+        self._scale_fg = self.sc_brightness.cget("fg")
         row += 1
 
         ttk.Separator(frm).grid(row=row, column=0, columnspan=3, sticky="ew", pady=6)
@@ -153,7 +176,6 @@ class App:
         self.sc_speed = tk.Scale(frm, from_=1, to=10, orient="horizontal",
                                  variable=self.v_speed, showvalue=True)
         self.sc_speed.grid(row=row, column=1, columnspan=2, sticky="ew", **pad)
-        self._scale_fg = self.sc_speed.cget("fg")
         row += 1
 
         ttk.Label(frm, text="Direction").grid(row=row, column=0, sticky="w", **pad)
@@ -171,14 +193,13 @@ class App:
 
         bar = ttk.Frame(frm)
         bar.grid(row=row, column=0, columnspan=3, sticky="ew", **pad)
-        ttk.Checkbutton(bar, text="Live preview", variable=self.v_live).pack(side="left")
-        ttk.Button(bar, text="Save as default", command=self.save).pack(side="right")
-        ttk.Button(bar, text="Revert", command=self.revert).pack(side="right", padx=6)
-        self.btn_apply = ttk.Button(bar, text="Apply", command=self.apply_now)
-        self.btn_apply.pack(side="right")
+        ttk.Button(bar, text="Calibrate colours…", command=self.calibrate).pack(side="left")
+        ttk.Button(bar, text="Save & Close", command=self.save_and_close).pack(side="right")
+        ttk.Button(bar, text="Save", command=self.save).pack(side="right", padx=6)
+        ttk.Button(bar, text="Revert", command=self.revert).pack(side="right")
         row += 1
 
-        self.lbl_status = ttk.Label(frm, textvariable=self.v_status, foreground="gray30", wraplength=420)
+        self.lbl_status = ttk.Label(frm, textvariable=self.v_status, foreground="gray30", wraplength=440)
         self.lbl_status.grid(row=row, column=0, columnspan=3, sticky="w", **pad)
 
     # -------------------------------------------------------------- state
@@ -221,6 +242,12 @@ class App:
             self._loading = False
         self.update_enabled()
 
+    def is_dirty(self) -> bool:
+        try:
+            return self.current_state() != self.saved
+        except ValueError:
+            return False
+
     # ------------------------------------------------------------ actions
     def set_color(self, value: str, notify: bool = True) -> None:
         self.color = st.parse_color(value)
@@ -245,55 +272,64 @@ class App:
         if self._loading:
             return
         self.update_enabled()
-        if self.v_live.get():
-            if self._pending is not None:
-                self.root.after_cancel(self._pending)
-            self._pending = self.root.after(LIVE_DELAY_MS, self.apply_now)
+        if self._pending is not None:
+            self.root.after_cancel(self._pending)
+        self._pending = self.root.after(LIVE_DELAY_MS, self.preview)
 
-    def apply_now(self) -> None:
+    def preview(self) -> None:
+        """Show the current settings on the keyboard (not saved)."""
         self._pending = None
-        if self.driver is None:
-            self.status("No device connected; changes can still be saved.", error=True)
-            return
         try:
             s = self.current_state()
         except ValueError as exc:
             self.status(str(exc), error=True)
             return
+        if self.send(s):
+            self.status(f"Previewing: {st.summary(s)}" + ("" if s == self.saved else "  (not saved)"))
+
+    def send(self, s: st.State, cal: Optional[color.Calibration] = None) -> bool:
+        if self.driver is None:
+            self.status("No device connected; changes can still be saved.", error=True)
+            return False
         try:
-            self._apply_with_retry(s)
+            self._apply_with_retry(s, cal or self.calibration)
         except DriverError as exc:
             self.status(str(exc), error=True)
-            return
-        self.status(f"Applied: {st.summary(s)}" + ("" if s == self.saved else "  (not saved)"))
+            return False
+        return True
 
-    def _apply_with_retry(self, s: st.State) -> None:
+    def _apply_with_retry(self, s: st.State, cal: Optional[color.Calibration]) -> None:
         """Apply, reconnecting once if the handle went stale (e.g. after resume).
         The device is released afterwards so the GUI never holds it."""
         try:
-            st.apply(self.driver, s)
+            st.apply(self.driver, s, cal)
         except DriverError:
             self.driver.close()
             self.driver = open_device(wait=2.0)
             self.lbl_device.configure(text=f"Device: {self.driver.describe()}")
-            st.apply(self.driver, s)
+            st.apply(self.driver, s, cal)
         finally:
             if self.driver is not None:
                 self.driver.close()
 
-    def save(self) -> None:
+    def save(self) -> bool:
         try:
             s = self.current_state()
             st.save(s, self.path)
         except (ValueError, OSError) as exc:
             self.status(f"Could not save: {exc}", error=True)
-            return
+            return False
         self.saved = s
         self.status(f"Saved as default: {st.summary(s)}")
+        return True
+
+    def save_and_close(self) -> None:
+        if self.save():
+            self.root.destroy()
 
     def revert(self) -> None:
         self.load_into_widgets(self.saved)
-        self.apply_now()
+        self.preview()
 
     def connect(self, initial: bool = False) -> None:
         try:
@@ -302,37 +338,36 @@ class App:
             self.driver = None
             self.lbl_device.configure(text="Device: not available")
             self.status(str(exc), error=True)
-        else:
-            self.driver.close()
-            self.lbl_device.configure(text=f"Device: {self.driver.describe()}")
-            self.cb_effect.configure(values=[e.label for e in self.effects])
-            self.cb_direction.configure(values=list(self.directions))
-            if not initial:
-                self.status("Connected.")
-                self.apply_now()
-        self.btn_apply.state(["!disabled"] if self.driver else ["disabled"])
+            return
+        self.driver.close()
+        self.lbl_device.configure(text=f"Device: {self.driver.describe()}")
+        self.cb_effect.configure(values=[e.label for e in self.effects])
+        self.cb_direction.configure(values=list(self.directions))
+        if not initial:
+            self.status("Connected.")
+            self.preview()
 
     def on_close(self) -> None:
         from tkinter import messagebox
 
-        try:
-            dirty = self.current_state() != self.saved
-        except ValueError:
-            dirty = False
-        if dirty:
+        if self.is_dirty():
             answer = messagebox.askyesnocancel(
                 "keyhue", "Save the current lighting as your default?\n\n"
                 "No restores the saved default.", parent=self.root)
             if answer is None:
                 return
             if answer:
-                self.save()
+                if not self.save():
+                    return
             elif self.driver is not None:
                 try:
-                    self._apply_with_retry(self.saved)
+                    self._apply_with_retry(self.saved, self.calibration)
                 except DriverError:
                     pass
         self.root.destroy()
+
+    def calibrate(self) -> None:
+        CalibrationDialog(self)
 
     # ------------------------------------------------------------ helpers
     def status(self, text: str, error: bool = False) -> None:
@@ -356,7 +391,6 @@ class App:
         is_effect = mode == "effect"
         spec = self._spec()
         flags: Dict[object, bool] = {
-            self.btn_pick: self._color_enabled(),
             self.chk_random: is_effect and spec.color,
             self.sc_brightness: mode != "off",
             self.cb_effect: is_effect,
@@ -365,13 +399,13 @@ class App:
             self.chk_reactive: is_effect and spec.reactive,
         }
         for widget, on in flags.items():
-            self._enable(widget, on)
+            self.enable(widget, on)
         colour_on = self._color_enabled()
         self.swatch.configure(relief="sunken" if colour_on else "flat")
         for w in self.preset_widgets:
             w.configure(relief="raised" if colour_on else "flat")
 
-    def _enable(self, widget, on: bool) -> None:
+    def enable(self, widget, on: bool) -> None:
         if isinstance(widget, self.tk.Scale):
             widget.configure(state="normal" if on else "disabled",
                              fg=self._scale_fg if on else "gray60")
@@ -379,3 +413,115 @@ class App:
             widget.configure(state="readonly" if on else "disabled")
         else:
             widget.state(["!disabled"] if on else ["disabled"])
+
+
+class CalibrationDialog:
+    """Adjust screen -> LED correction by eye, with live test colours."""
+
+    TEST_COLOURS = ["white", "yellow", "orange", "cyan", "magenta", "pink"]
+
+    def __init__(self, app: App) -> None:
+        tk, ttk = app.tk, app.ttk
+        self.app = app
+        self._pending = None
+        start = app.effective_calibration
+
+        self.win = win = tk.Toplevel(app.root)
+        win.title("Calibrate keyboard colours")
+        win.transient(app.root)
+        win.resizable(False, False)
+        win.protocol("WM_DELETE_WINDOW", self.cancel)
+
+        frm = ttk.Frame(win, padding=10)
+        frm.grid(sticky="nsew")
+        pad = {"padx": 8, "pady": 3}
+
+        ttk.Label(frm, wraplength=380, justify="left", text=(
+            "Make the keyboard match the swatch. Start with white: lower the channel "
+            "that tints it (usually green) until it looks neutral, then check yellow "
+            "and orange. Gamma changes how mixed colours blend."
+        )).grid(row=0, column=0, columnspan=3, sticky="w", **pad)
+
+        ttk.Label(frm, text="Test colour").grid(row=1, column=0, sticky="w", **pad)
+        tests = ttk.Frame(frm)
+        tests.grid(row=1, column=1, columnspan=2, sticky="w", **pad)
+        self.v_test = tk.StringVar(value="white")
+        for name in self.TEST_COLOURS:
+            tk.Radiobutton(tests, text="  ", value=name, variable=self.v_test, indicatoron=False,
+                           bg=st.NAMED_COLORS[name], selectcolor=st.NAMED_COLORS[name],
+                           width=2, bd=3, command=self.on_change).pack(side="left", padx=1)
+
+        self.vars = {}
+        specs = [("gamma", "Gamma", color.GAMMA_RANGE, 0.05),
+                 ("red", "Red", color.SCALE_RANGE, 0.01),
+                 ("green", "Green", color.SCALE_RANGE, 0.01),
+                 ("blue", "Blue", color.SCALE_RANGE, 0.01)]
+        for i, (key, label, (lo, hi), step) in enumerate(specs, start=2):
+            ttk.Label(frm, text=label).grid(row=i, column=0, sticky="w", **pad)
+            var = tk.DoubleVar(value=getattr(start, key))
+            tk.Scale(frm, from_=lo, to=hi, resolution=step, orient="horizontal", length=260,
+                     variable=var, command=lambda _v: self.on_change()).grid(
+                row=i, column=1, columnspan=2, sticky="ew", **pad)
+            self.vars[key] = var
+
+        bar = ttk.Frame(frm)
+        bar.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(10, 0))
+        ttk.Button(bar, text="Driver defaults", command=self.reset).pack(side="left")
+        ttk.Button(bar, text="Save", command=self.save).pack(side="right")
+        ttk.Button(bar, text="Cancel", command=self.cancel).pack(side="right", padx=6)
+
+        win.after(50, self._grab)
+        self.on_change()
+
+    def _grab(self) -> None:
+        # a grab fails on some window managers until the window is mapped
+        try:
+            self.win.grab_set()
+        except self.app.tk.TclError:
+            self.win.after(100, self._grab)
+
+    def current(self) -> color.Calibration:
+        return color.Calibration(**{k: round(v.get(), 3) for k, v in self.vars.items()}).validated()
+
+    def on_change(self) -> None:
+        if self._pending is not None:
+            self.win.after_cancel(self._pending)
+        self._pending = self.win.after(LIVE_DELAY_MS, self.show_test)
+
+    def show_test(self) -> None:
+        self._pending = None
+        name = self.v_test.get()
+        brightness = max(50, int(self.app.v_brightness.get()))
+        test = st.State(mode="static", color=st.NAMED_COLORS[name], brightness=brightness)
+        if self.app.send(test, self.current()):
+            self.app.status(f"Calibrating with {name}…")
+
+    def reset(self) -> None:
+        drv = self.app.driver or Ite8291r3Driver
+        for k, v in drv.default_calibration.to_dict().items():
+            self.vars[k].set(v)
+        self.on_change()
+
+    def _finish(self) -> None:
+        if self._pending is not None:
+            self.win.after_cancel(self._pending)
+        try:
+            self.win.grab_release()
+        except self.app.tk.TclError:
+            pass
+        self.win.destroy()
+        self.app.preview()  # back to the user's current settings
+
+    def save(self) -> None:
+        cal = self.current()
+        try:
+            color.save(cal, self.app.cal_path)
+        except (ValueError, OSError) as exc:
+            self.app.status(f"Could not save calibration: {exc}", error=True)
+            return
+        self.app.calibration = cal
+        self._finish()
+        self.app.status("Calibration saved; it applies to static colours and effect colours.")
+
+    def cancel(self) -> None:
+        self._finish()
