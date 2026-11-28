@@ -6,7 +6,7 @@ from keyhue import state as st
 SESSIONS = {
     "2": "Name=gdm\nActive=no\nSeat=seat0\nClass=greeter\nRemote=no\n",
     "5": "Name=bob\nActive=yes\nSeat=\nClass=user\nRemote=yes\n",
-    "7": "Name=luiz\nActive=yes\nSeat=seat0\nClass=user\nRemote=no\n",
+    "7": "Name=alice\nActive=yes\nSeat=seat0\nClass=user\nRemote=no\n",
 }
 
 
@@ -21,7 +21,7 @@ def fake_run(sessions):
 
 
 def test_picks_active_local_seat0_user():
-    assert st.active_seat_user(run=fake_run(SESSIONS)) == "luiz"
+    assert st.active_seat_user(run=fake_run(SESSIONS)) == "alice"
 
 
 def test_none_at_login_screen_or_remote_only():

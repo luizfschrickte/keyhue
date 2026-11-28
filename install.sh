@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# keyhue source installer: sudo ./install.sh [--disable-aucc-unit]
+# keyhue source installer: sudo ./install.sh
 #
 # For a packaged install, use the .deb from GitHub Releases instead.
 # Installs into a dedicated venv (/opt/keyhue/venv) and adds: a udev rule so
@@ -15,13 +15,11 @@ UNIT=/etc/systemd/system/keyhue-resume.service
 DESKTOP=/usr/local/share/applications/keyhue.desktop
 AUTOSTART=/etc/xdg/autostart/keyhue-apply.desktop
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DISABLE_AUCC=0
 
 usage() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --disable-aucc-unit) DISABLE_AUCC=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -97,16 +95,6 @@ else
     warn "systemd not detected: lighting won't be re-applied automatically after resume."
 fi
 
-if systemctl is-enabled kbd-backlight.service >/dev/null 2>&1; then
-    if [[ $DISABLE_AUCC -eq 1 ]]; then
-        say "Disabling old aucc unit kbd-backlight.service"
-        systemctl disable kbd-backlight.service >/dev/null
-    else
-        warn "the old aucc unit kbd-backlight.service is still enabled; once keyhue works for you:"
-        warn "  sudo systemctl disable kbd-backlight.service   (or re-run with --disable-aucc-unit)"
-    fi
-fi
-
 cat <<EOF
 
 keyhue installed.
@@ -118,4 +106,5 @@ keyhue installed.
 
 Log out and back in once so the udev permission applies to your session.
 Your saved choice (~/.config/keyhue/state.json) is re-applied at login and after resume.
+If another tool also sets the keyboard colour at boot/login/resume, disable it.
 EOF

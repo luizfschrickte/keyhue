@@ -69,7 +69,7 @@ Then:
 ```bash
 git clone https://github.com/luizfschrickte/keyhue.git
 cd keyhue
-sudo ./install.sh                # add --disable-aucc-unit to retire an old aucc systemd unit
+sudo ./install.sh
 ```
 
 **Log out and back in once** so the udev permission applies to your session.
@@ -145,7 +145,7 @@ GUI / CLI ──> state.json ──> keyhue apply ──> driver ──> USB con
 | `controller is busy` | A kernel driver claimed it: `lsmod \| grep -Ei 'ite\|tuxedo'`; unload/blacklist `hid_ite8291r3` / `tuxedo_keyboard` |
 | Colour resets after resume | `journalctl -b -u keyhue-resume.service` |
 | GUI doesn't start | Install Tkinter (see prerequisites), then re-run `sudo ./install.sh` |
-| Old aucc colour overrides keyhue | `sudo systemctl disable kbd-backlight.service` |
+| Another tool's colour wins after boot/resume | Something else (e.g. aucc run from a systemd unit, autostart entry or `~/.profile`) also sets the keyboard; disable it |
 
 ## Adding a driver
 
