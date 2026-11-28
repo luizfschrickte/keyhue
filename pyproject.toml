@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "keyhue"
+version = "0.1.0"
+description = "Lightweight GUI + CLI to set RGB keyboard colours and effects on Linux laptops (ITE 8291 first, pluggable drivers)"
+readme = "README.md"
+license = { text = "GPL-2.0-or-later" }
+requires-python = ">=3.9"
+authors = [{ name = "Luiz Fernando Schrickte" }]
+keywords = ["rgb", "keyboard", "backlight", "ite8291", "avell", "tongfang", "clevo", "linux"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU General Public License v2 or later (GPLv2+)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Hardware :: Hardware Drivers",
+]
+dependencies = [
+    "pyusb>=1.0",
+    "ite8291r3-ctl>=0.3",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+keyhue = "keyhue.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/luizfschrickte/keyhue"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,7 @@
+# keyhue: give the logged-in (seat) user access to supported RGB keyboard
+# controllers, so the GUI never needs root.
+#
+# Must sort before 73-seat-late.rules, which turns TAG+="uaccess" into an ACL.
+
+# ITE 8291 rev 0.03 (Tongfang barebones: Avell, XMG, Eluktronics, PCSpecialist, ...)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="048d", ATTR{idProduct}=="6004|6006|600b|ce00", TAG+="uaccess"
